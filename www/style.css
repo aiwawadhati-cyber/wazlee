@@ -846,3 +846,5 @@ em.d-ev,em.d-sn,em.d-hr{display:inline-block;width:6px;height:6px;border-radius:
 .mq-miss-b{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 .mq-own{font-style:normal;background:color-mix(in srgb,var(--orange) 16%,var(--card));color:var(--orange);border-radius:6px;padding:0 6px;font-weight:800;font-size:11px}
 .mq-lbl{display:block;font-weight:800;font-size:13px;margin:10px 0 6px}#mqAdd input{width:100%}#mqAddHere{margin-top:8px}.mq-addinfo{display:block;margin:8px 0}#mqAddSave{margin-top:6px}
+
+.calc-hint{font-size:12.5px;margin:8px 2px 0}

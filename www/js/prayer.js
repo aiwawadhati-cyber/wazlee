@@ -28,13 +28,34 @@
    * @param {number} tz  zon waktu (jam), cth 8
    * @returns {{imsak,subuh,syuruk,dhuha,zohor,asar,maghrib,isyak}} masa dalam jam perpuluhan
    */
-  function compute(date, lat, lng, tz) {
-    const cfg = { fajr: 20, isha: 18, asr: 1, ihtiyati: 2 / 60 };
+  /* Kaedah kiraan antarabangsa: f = sudut Subuh, i = sudut Isyak (atau iMin = minit selepas Maghrib), h = ihtiyati (minit) */
+  const METHODS = {
+    jakim:   { f: 20,   i: 18,   h: 2, n: 'JAKIM / MUIS / KEMENAG' },
+    mwl:     { f: 18,   i: 17,   h: 0, n: 'Muslim World League' },
+    isna:    { f: 15,   i: 15,   h: 0, n: 'ISNA (Amerika Utara)' },
+    egypt:   { f: 19.5, i: 17.5, h: 0, n: 'Egyptian General Authority' },
+    makkah:  { f: 18.5, iMin: 90, h: 0, n: 'Umm al-Qura (Makkah)' },
+    karachi: { f: 18,   i: 18,   h: 0, n: 'Univ. Islamic Sciences, Karachi' },
+    gulf:    { f: 19.5, iMin: 90, h: 0, n: 'Gulf Region' },
+    turkey:  { f: 18,   i: 17,   h: 0, n: 'Diyanet (Turki)' }
+  };
+  /* Kaedah lazim ikut negara (kod ISO) */
+  const BY_CC = { my: 'jakim', sg: 'jakim', bn: 'jakim', id: 'jakim', sa: 'makkah', ye: 'makkah', us: 'isna', ca: 'isna', mx: 'isna',
+    eg: 'egypt', ly: 'egypt', sd: 'egypt', sy: 'egypt', lb: 'egypt', jo: 'egypt', iq: 'egypt', ma: 'egypt', dz: 'egypt', tn: 'egypt',
+    pk: 'karachi', in: 'karachi', bd: 'karachi', af: 'karachi', lk: 'karachi', np: 'karachi',
+    ae: 'gulf', qa: 'gulf', kw: 'gulf', om: 'gulf', bh: 'gulf', tr: 'turkey' };
+  const methodFor = cc => BY_CC[(cc || '').toLowerCase()] || (cc ? 'mwl' : 'jakim');
+
+  function compute(date, lat, lng, tz, method) {
+    const M = METHODS[method] || METHODS.jakim;
+    const cfg = { fajr: M.f, isha: M.i || 18, asr: 1, ihtiyati: M.h / 60 };
     const jd = julian(date.getFullYear(), date.getMonth() + 1, date.getDate()) - lng / (15 * 24);
     const mid = t => fix(12 - sunPos(jd + t).eqt, 24);
+    let polar = false;
     const angleTime = (angle, t, ccw) => {
       const decl = sunPos(jd + t).decl, noon = mid(t);
       const c = (-sin(angle) - sin(decl) * sin(lat)) / (cos(decl) * cos(lat));
+      if (c < -1 || c > 1) polar = true;
       const T = acos(Math.max(-1, Math.min(1, c))) / 15;
       return noon + (ccw ? -T : T);
     };
@@ -55,6 +76,11 @@
         i: angleTime(cfg.isha, p(t.i))
       };
     }
+    // Latitud tinggi (cth musim panas Eropah utara): kaedah sudut/60 bahagian malam
+    const night = 24 - (t.ss - t.sr);
+    if (t.sr - t.f > night * M.f / 60 || isNaN(t.f)) t.f = t.sr - night * M.f / 60;
+    if (M.iMin) t.i = t.ss + M.iMin / 60;
+    else if (t.i - t.ss > night * cfg.isha / 60 || isNaN(t.i)) t.i = t.ss + night * cfg.isha / 60;
     const adj = tz - lng / 15, h = cfg.ihtiyati;
     const subuh = t.f + adj + h, syuruk = t.sr + adj - h;
     return {
@@ -84,5 +110,5 @@
     const y = sin(o2 - o1) * cos(a2), x = cos(a1) * sin(a2) - sin(a1) * cos(a2) * cos(o2 - o1);
     return fix(atan2(y, x), 360);
   }
-  g.Prayer = { compute, qibla, haversine, bearing, kaabaDistance };
+  g.Prayer = { compute, METHODS, methodFor, qibla, haversine, bearing, kaabaDistance };
 })(window);

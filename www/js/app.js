@@ -101,12 +101,14 @@
   WZ.go('home'); renderHome();
   WZ.solat.start();
   WZ.refreshLocation(false);
+  // iPhone/web: kesan semula lokasi bila app dibuka semula selepas 10 minit
+  if (!WZ.isNative) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - (WZ.lastLocAt || 0) > 10 * 60000) WZ.refreshLocation(false); });
   WZ.sihat.readSteps();
   WZ.hc.check().then(() => WZ.hc.refresh());
   setTimeout(() => WZ.widget.start(), 600);
   if (P.App) {
     P.App.addListener('backButton', () => { if (!WZ.back()) P.App.exitApp(); });
-    P.App.addListener('resume', () => { if (Date.now() - (WZ.lastLocAt || 0) > 20 * 60000) { WZ.lastLocAt = Date.now(); WZ.refreshLocation(false); } WZ.widget.sync().then(() => WZ.widget.push(1500)); WZ.sihat.readSteps(); WZ.hc.refresh(); WZ.solat.tick(); WZ.solat.ensureData(); renderHome(); });
+    P.App.addListener('resume', () => { if (Date.now() - (WZ.lastLocAt || 0) > 10 * 60000) WZ.refreshLocation(false); WZ.widget.sync().then(() => WZ.widget.push(1500)); WZ.sihat.readSteps(); WZ.hc.refresh(); WZ.solat.tick(); WZ.solat.ensureData(); renderHome(); });
   }
   WZ.applyTheme();
 })();

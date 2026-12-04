@@ -43,6 +43,8 @@ Kemas kini app = push semula; nombor versi naik automatik.
 - **Auto**: zon JAKIM dikesan dari GPS (60 zon, padanan daerah terdekat, tanpa internet).
 - **Manual**: Profil/Solat → Zon → pilih Negeri → Zon.
 - Data dari **e-Solat JAKIM** (sandaran: api.waktusolat.app), disimpan setahun untuk guna luar talian.
+- **Luar negara** (cth Jepun, UK, Arab Saudi): waktu dikira dari GPS dengan kaedah ikut negara secara automatik (MWL, ISNA, Umm al-Qura, Mesir, Karachi, Teluk, Diyanet; JAKIM 20°/18° untuk MY/SG/BN/ID) — boleh tukar di Pilih Zon → Kaedah kiraan. Zon waktu ikut telefon (hidupkan zon waktu automatik).
+- **Lokasi automatik**: dikesan semasa app dibuka dan setiap kali kembali ke app selepas 10 minit (rangkaian dahulu, kemudian GPS tepat; cache maks 2 minit). Jika zon dipilih manual tetapi anda berpindah zon, app bertanya untuk tukar ke Auto.
 - Di luar Malaysia / tiada data: kiraan GPS (Subuh 20°, Isyak 18°, Asar Syafi'i).
 
 ## Sumber Al-Quran

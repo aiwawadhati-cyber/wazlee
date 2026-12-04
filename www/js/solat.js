@@ -29,6 +29,15 @@
     return detectZone(WZ.loc.lat, WZ.loc.lng);
   }
 
+  /* ---------- Kaedah kiraan (bila tiada jadual JAKIM: luar Malaysia / mod GPS) ---------- */
+  function methodKey() {
+    if (settings.calc && settings.calc !== 'auto' && Prayer.METHODS[settings.calc]) return settings.calc;
+    const cc = WZ.loc.cc || (detectZone(WZ.loc.lat, WZ.loc.lng) ? 'my' : 'xx');
+    return Prayer.methodFor(cc);
+  }
+  const methodDesc = k => { const M = Prayer.METHODS[k]; return `${M.n} (${L ? 'Fajr' : 'Subuh'} ${M.f}°, ${L ? 'Isha' : 'Isyak'} ${M.iMin ? M.iMin + (L ? ' min after Maghrib' : ' min selepas Maghrib') : M.i + '°'})`; };
+  const L = LANG === 'en' ? 1 : 0;
+
   /* ---------- Data JAKIM ---------- */
   const MON = { jan: 1, feb: 2, mar: 3, mac: 3, apr: 4, may: 5, mei: 5, jun: 6, jul: 7, aug: 8, ogo: 8, ogos: 8, sep: 9, oct: 10, okt: 10, nov: 11, dec: 12, dis: 12 };
   function parseDate(s) {
@@ -103,7 +112,7 @@
       const r = cacheOf(z).d[dkey(date)];
       if (r) { const t = {}; KEYS.forEach((k, i) => t[k] = r[i] / 60); return { src: 'jakim', zone: z, t, hijri: hijriFromStr(r[8]) || hijriCalc(date) }; }
     }
-    return { src: 'gps', zone: z, t: Prayer.compute(date, WZ.loc.lat, WZ.loc.lng, tz()), hijri: hijriCalc(date) };
+    return { src: 'gps', zone: z, t: Prayer.compute(date, WZ.loc.lat, WZ.loc.lng, tz(), methodKey()), hijri: hijriCalc(date) };
   }
   function nextPrayer(now = new Date()) {
     for (let k = 0; k < 2; k++) {
@@ -136,7 +145,7 @@
       const m = META[k];
       return `<li class="${k === cur ? 'now' : ''} ${m.minor ? 'minor' : ''}"><span class="p-ic ${m.g}">${ico(m.ic)}</span><span class="p-name">${m.n}${m.minor ? '<small>' + t('p.sub.' + k) + '</small>' : ''}</span><b>${fmtH(day.t[k])}</b></li>`;
     }).join('');
-    $('#srcNote').textContent = t(day.src === 'jakim' ? 'solat.srcJakim' : 'solat.srcGps');
+    $('#srcNote').textContent = day.src === 'jakim' ? t('solat.srcJakim') : t('solat.srcCalc', { m: methodDesc(methodKey()) }) + (Math.abs(tz() * 15 - WZ.loc.lng) > 25 ? ' ' + t('solat.tzWarn') : '');
     $('#btnRefreshTimes').classList.toggle('hidden', !activeZone());
   }
   $('#dayPrev').onclick = () => { dayOffset--; renderSolat(); };
@@ -152,6 +161,9 @@
     $('#zoneAutoInfo').textContent = auto ? t('zon.detected', { z: auto, n: zoneInfo(auto).n }) : t('zon.outside');
     $('#zoneAuto').classList.toggle('sel', settings.zoneMode === 'auto');
     $('#zoneGps').classList.toggle('sel', settings.zoneMode === 'gps');
+    const auto2 = Prayer.methodFor(WZ.loc.cc || (auto ? 'my' : 'xx'));
+    $('#calcSel').innerHTML = `<option value="auto">${t('calc.auto', { m: Prayer.METHODS[auto2].n })}</option>` + Object.keys(Prayer.METHODS).map(k => `<option value="${k}">${esc(methodDesc(k))}</option>`).join('');
+    $('#calcSel').value = settings.calc || 'auto';
     const st = $('#zoneState').value;
     $('#zoneList').innerHTML = ZONES.filter(z => z.s === st).map(z =>
       `<button class="zone-opt ${settings.zoneMode === 'manual' && settings.zone === z.c ? 'sel' : ''}" data-z="${z.c}"><span><b>${z.c}</b><em>${esc(z.n)}</em></span>${ico('check', 'tick')}</button>`).join('');
@@ -163,6 +175,7 @@
     setTimeout(() => WZ.back(), 350);
   }
   $('#zoneState').onchange = renderZone;
+  $('#calcSel').onchange = e => { settings.calc = e.target.value; saveSettings(); emit('times'); scheduleNotifs(); toast(t('calc.saved')); };
   $('#zoneAuto').onclick = () => pickZone('auto');
   $('#zoneGps').onclick = () => pickZone('gps');
   $('#zoneList').onclick = e => { const b = e.target.closest('[data-z]'); if (b) pickZone('manual', b.dataset.z); };
@@ -232,7 +245,18 @@
   $('#notifToggle').onchange = e => { settings.notif = e.target.checked; saveSettings(); scheduleNotifs(); };
   $('#notifPre').onchange = e => { settings.notifPre = e.target.checked; saveSettings(); scheduleNotifs(); };
 
-  on('loc', () => { emit('times'); ensureData().then(scheduleNotifs); });
+  on('loc', () => { emit('times'); ensureData().then(scheduleNotifs); checkManualZone(); });
+  /* Zon dipilih manual tetapi anda kini di tempat lain (cth terbang Kuching → Kota Bharu) → tawar tukar ke Auto */
+  function checkManualZone() {
+    if (settings.zoneMode !== 'manual' || !WZ.loc.at || Date.now() - WZ.loc.at > 60000) return;
+    const det = detectZone(WZ.loc.lat, WZ.loc.lng);
+    if (det === settings.zone) return;
+    const key = (det || WZ.loc.cc || '?') + '|' + settings.zone; if (store.get('zone_asked', '') === key) return; store.set('zone_asked', key);
+    setTimeout(() => {
+      if (!confirm(det ? t('zon.switchAsk', { z: settings.zone, d: det, n: zoneInfo(det).n }) : t('zon.switchOut', { z: settings.zone, n: WZ.loc.name }))) return;
+      settings.zoneMode = 'auto'; saveSettings(); emit('times'); ensureData().then(scheduleNotifs); toast(t('zon.tAuto'));
+    }, 600);
+  }
   on('times', () => { renderHeroStatic(); tick(); if ($('#pg-solat').classList.contains('active')) renderSolat(); });
 
   /* Tarikh Hijri berstruktur: data JAKIM jika ada, jika tidak kiraan Umm al-Qura */

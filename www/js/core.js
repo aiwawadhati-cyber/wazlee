@@ -17,7 +17,7 @@
   const on = (e, f) => (bus[e] = bus[e] || []).push(f);
   const emit = (e, d) => (bus[e] || []).forEach(f => { try { f(d); } catch (err) { console.error(e, err); } });
 
-  const toast = msg => { const el = $('#toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(el._h); el._h = setTimeout(() => el.classList.remove('show'), 2600); };
+  const toast = (msg, ms = 2600) => { const el = $('#toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(el._h); el._h = setTimeout(() => el.classList.remove('show'), ms); };
   const vibrate = p => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
   const openExternal = url => { if (isNative) location.href = url; else window.open(url, '_blank'); };
   const icons = (root = document) => $$('[data-ic]', root).forEach(el => { if (!el.dataset.icDone) { el.insertAdjacentHTML('afterbegin', ico(el.dataset.ic)); el.dataset.icDone = 1; } });
@@ -118,38 +118,59 @@
   /* ---------- Lokasi ---------- */
   const DEFAULT_LOC = { lat: 6.1254, lng: 102.2386, name: 'Kota Bharu' };
   let loc = store.get('loc', null) || DEFAULT_LOC;
+  /* Cuba lokasi rangkaian (pantas) dahulu, kemudian GPS ketepatan tinggi. Bacaan cache maksimum 2 minit sahaja
+     supaya lokasi lama (cth bandar sebelum terbang) tidak digunakan semula. */
   async function getPosition() {
+    const tries = [{ enableHighAccuracy: false, timeout: 10000, maximumAge: 120000 }, { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 }];
+    let err;
     if (isNative && P.Geolocation) {
       try { await P.Geolocation.requestPermissions(); } catch {}
-      const p = await P.Geolocation.getCurrentPosition({ enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
-      return { lat: p.coords.latitude, lng: p.coords.longitude };
+      for (const o of tries) {
+        try { const p = await P.Geolocation.getCurrentPosition(o); return { lat: p.coords.latitude, lng: p.coords.longitude }; } catch (e) { err = e; }
+      }
+      throw err;
     }
-    return new Promise((res, rej) => {
-      if (!navigator.geolocation) return rej(new Error('no gps'));
-      navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lng: p.coords.longitude }), rej, { timeout: 15000, maximumAge: 300000 });
-    });
+    if (!navigator.geolocation) throw new Error('no gps');
+    for (const o of tries) {
+      try { return await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lng: p.coords.longitude }), rej, o)); }
+      catch (e) { err = e; if (e && e.code === 1) break; } // ditolak pengguna — tiada guna cuba lagi
+    }
+    throw err;
   }
-  async function reverseName(lat, lng) {
+  async function reverseGeo(lat, lng) {
     try {
       const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&accept-language=${LANG}&lat=${lat}&lon=${lng}`, { headers: WZ_HDR });
-      const j = await r.json(), a = j.address || {};
-      return a.city || a.town || a.county || a.state_district || a.state || j.name || '';
-    } catch { return ''; }
+      const j = await r.json(), a = j.address || {}, cc = (a.country_code || '').toLowerCase();
+      let name = a.city || a.town || a.municipality || a.county || a.state_district || a.state || j.name || '';
+      if (cc && cc !== 'my' && a.country && name && !name.includes(a.country)) name += ', ' + a.country;
+      return { name, cc };
+    } catch { return { name: '', cc: '' }; }
   }
+  /* Kod negara anggaran tanpa internet (kotak sempadan kasar) */
+  const ccGuess = (lat, lng) => lat > 0.8 && lat < 7.5 && lng > 99.5 && lng < 119.5 ? 'my' : '';
   async function setLoc(lat, lng, name) {
-    loc = { lat, lng, name: name || (await reverseName(lat, lng)) || `${lat.toFixed(3)}, ${lng.toFixed(3)}` };
+    const g = name ? { name, cc: '' } : await reverseGeo(lat, lng);
+    loc = { lat, lng, name: g.name || `${lat.toFixed(3)}, ${lng.toFixed(3)}`, cc: g.cc || ccGuess(lat, lng) || (loc && Math.abs(loc.lat - lat) < 0.5 && Math.abs(loc.lng - lng) < 0.5 ? loc.cc : ''), at: Date.now() };
     store.set('loc', loc); emit('loc', loc);
   }
-  async function refreshLocation(manual) {
+  let locBusy = null, warned = false;
+  function refreshLocation(manual) {
+    if (locBusy && !manual) return locBusy;
     $('#locLabel').textContent = t('loc.detecting');
-    try {
-      const p = await getPosition();
-      await setLoc(p.lat, p.lng);
-      if (manual) toast(t('loc.updated'));
-    } catch {
-      if (manual) toast(t('loc.fail'));
-      emit('loc', loc);
-    }
+    WZ.lastLocAt = Date.now();
+    return locBusy = (async () => {
+      try {
+        const p = await getPosition();
+        // hanya cari nama semula jika berpindah > 300 m (jimat panggilan rangkaian)
+        if (!loc.at || Prayer.haversine(p.lat, p.lng, loc.lat, loc.lng) > 0.3 || !loc.cc) await setLoc(p.lat, p.lng);
+        else { loc = { ...loc, lat: p.lat, lng: p.lng, at: Date.now() }; store.set('loc', loc); emit('loc', loc); }
+        if (manual) toast(t('loc.updated'));
+      } catch (e) {
+        const denied = e && (e.code === 1 || /denied|permission/i.test(e.message || ''));
+        if (manual || (!warned && (!loc.at || Date.now() - loc.at > 3 * 3600e3))) { warned = true; toast(t(denied ? 'loc.denied' : 'loc.stale', { n: loc.name }), 6000); }
+        emit('loc', loc);
+      } finally { locBusy = null; }
+    })();
   }
 
   window.WZ = {
